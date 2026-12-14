@@ -7,7 +7,7 @@ export class DashboardService {
 
   /// Stats anuales: por mes, totales, dona por cuenta y por categoría.
   async getYearStats(userId: string, year: number) {
-    const [incomes, expenses, accounts, categories, user, priorIncomes, priorExpenses] =
+    const [incomes, expenses, accounts, categories, user, priorIncomes, priorExpenses, investments] =
       await Promise.all([
         this.prisma.income.findMany({ where: { userId, year } }),
         this.prisma.expense.findMany({
@@ -41,9 +41,21 @@ export class DashboardService {
           where: { account: { userId }, year: { lt: year } },
           _sum: { amount: true },
         }),
+        // Valor actual de las inversiones (no está ligado a un año: es una
+        // foto de ahora mismo), para sumarlo al ahorro acumulado total.
+        this.prisma.investment.findMany({
+          where: { userId },
+          include: { valuations: { orderBy: { date: 'desc' }, take: 1 } },
+        }),
       ]);
     const priorYearsSavings =
       (priorIncomes._sum.amount ?? 0) - (priorExpenses._sum.amount ?? 0);
+    // Si una inversión todavía no tiene ninguna valoración registrada, se usa
+    // lo aportado como mejor estimación disponible de su valor actual.
+    const investmentsCurrentValue = investments.reduce(
+      (s, inv) => s + (inv.valuations[0]?.value ?? inv.baseContributed),
+      0,
+    );
 
     // Por mes (1-12)
     const months = Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
@@ -129,6 +141,7 @@ export class DashboardService {
       months,
       accumulatedSavings,
       priorYearsSavings,
+      investmentsCurrentValue,
       yearTotalIncomes,
       yearTotalExpenses,
       yearPaidIncomes,
